@@ -1,0 +1,45 @@
+# Copier vers /etc/mcp/config.yaml (ou passer le chemin via MCP_SMB_CONFIG).
+
+server:
+  host: 0.0.0.0
+  port: 8000
+  path: /mcp
+  # URL publique du MCP telle que Portkey l'appelle (métadonnées OAuth).
+  public_url: https://mcp-smb.corp.local/mcp
+
+kerberos:
+  realm: CORP.LOCAL
+  service_account: svc-mcp            # sAMAccountName du compte de service
+  keytab: /etc/mcp/svc-mcp.keytab
+  kdc: dc01.corp.local                # optionnel : sinon résolution DNS du realm
+  tgt_refresh_seconds: 14400          # renouvellement du TGT du service (4 h)
+  ticket_margin_seconds: 300          # un ticket cifs/ est renouvelé 5 min avant expiration
+
+jwt:
+  issuer: https://idp.corp.local/
+  audience: mcp-smb
+  jwks_url: https://idp.corp.local/.well-known/jwks.json
+  algorithms: [RS256]
+  leeway_seconds: 30
+  user_claim: upn                     # claim portant l'identité de l'utilisateur
+  # upn            : le claim est un UPN (alice.martin@corp.com), S4U en NT-ENTERPRISE
+  # samaccountname : le claim est un sAMAccountName (amartin), S4U en NT-PRINCIPAL
+  user_format: upn
+  required_scopes: []                 # ex. [files.read]
+
+smb:
+  timeout_seconds: 30
+  max_read_bytes: 10485760            # 10 Mio par lecture
+  max_write_bytes: 10485760
+
+# Liste blanche : un chemin UNC n'est accessible que s'il correspond
+# entièrement (fullmatch, insensible à la casse) à au moins une regex.
+# Les chemins sont comparés sous la forme normalisée //serveur/partage/dossier/fichier
+# (serveur en minuscules). Tout le reste est refusé.
+allowed_paths:
+  - '//fs01\.corp\.local/partage(/.*)?'
+  - '//fs01\.corp\.local/projets/[A-Za-z0-9_-]+(/.*)?'
+  - '//fs02\.corp\.local/rh/public(/.*)?'
+
+# Autoriser les opérations d'écriture (write_file, mkdir, delete, rename).
+read_only: false

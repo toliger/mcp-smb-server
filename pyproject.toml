@@ -1,0 +1,28 @@
+[project]
+name = "mcp-smb"
+version = "0.1.0"
+description = "Serveur MCP de type filesystem vers des partages SMB, avec délégation Kerberos S4U2Self/S4U2Proxy à partir d'un JWT"
+requires-python = ">=3.11"
+dependencies = [
+    "mcp>=2.4,<3",
+    "impacket>=0.13",
+    "pyjwt[crypto]>=2.10",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[project.scripts]
+mcp-smb = "mcp_smb.server:main"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

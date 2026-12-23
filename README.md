@@ -1,0 +1,79 @@
+# mcp-smb
+
+Serveur MCP de type filesystem vers des partages SMB. Chaque appel arrive de la
+gateway (Portkey) avec le JWT de l'utilisateur ; le serveur obtient de l'AD un
+ticket `cifs/<serveur>` au nom de cet utilisateur (S4U2Self + S4U2Proxy) et
+agit avec ses droits NTFS. Une liste blanche de regex limite les chemins accessibles.
+
+```
+Portkey ──Bearer JWT──▶ mcp-smb ──S4U2Self/S4U2Proxy──▶ KDC (AD)
+                          │
+                          └──SMB (Kerberos, ticket de l'utilisateur)──▶ fs01, fs02…
+```
+
+## Modules
+
+| Fichier | Rôle |
+|---|---|
+| `src/mcp_smb/server.py` | Outils MCP, transport HTTP streamable (stateless), journal d'audit |
+| `src/mcp_smb/auth.py` | Vérification du JWT (JWKS, iss, aud, exp), extraction UPN / sAMAccountName |
+| `src/mcp_smb/kerberos.py` | TGT du compte de service depuis le keytab, S4U2Self + S4U2Proxy, cache des tickets |
+| `src/mcp_smb/smb.py` | Session SMB impacket avec le ticket délégué, opérations fichiers |
+| `src/mcp_smb/paths.py` | Normalisation UNC et liste blanche `allowed_paths` |
+| `src/mcp_smb/config.py` | Chargement et validation de `config.yaml` |
+
+## Outils exposés
+
+`allowed_paths`, `list_directory`, `stat`, `read_file`, `write_file`,
+`create_directory`, `delete`, `move`. Les quatre derniers sont désactivés avec
+`read_only: true`.
+
+## Installation
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -e '.[dev]'
+cp config.example.yaml /etc/mcp/config.yaml   # puis adapter
+MCP_SMB_CONFIG=/etc/mcp/config.yaml .venv/bin/mcp-smb
+```
+
+Le keytab et la délégation AD se préparent selon la doc « Keytab du compte de
+service MCP (S4U2Proxy) ».
+
+## Liste blanche
+
+Chaque chemin est normalisé en `//serveur.fqdn/partage/dossier/fichier`
+(serveur en minuscules, `\` → `/`) puis comparé avec `re.fullmatch`, sans
+tenir compte de la casse. Sont refusés avant tout test : `.` et `..`, les
+jokers, les flux NTFS (`:`), les caractères de contrôle, les segments finissant
+par un point ou un espace, les noms courts 8.3 (`PRIVAT~1`), les IP et les
+noms de serveur non qualifiés. Le listage masque les entrées hors liste
+blanche ; `move` vérifie la source et la destination.
+
+## Tests
+
+```bash
+.venv/bin/python -m pytest
+```
+
+Les tests couvrent la liste blanche, la validation du JWT, la chaîne S4U
+contre un faux KDC en mémoire et le serveur HTTP de bout en bout (Kerberos et
+SMB simulés). Aucun test ne touche un vrai AD.
+
+## Conteneur
+
+```bash
+podman build -f Containerfile -t mcp-smb .
+podman run --rm -p 8000:8000 \
+  -v ./config.yaml:/etc/mcp/config.yaml:ro \
+  -v ./svc-mcp.keytab:/etc/mcp/svc-mcp.keytab:ro \
+  mcp-smb
+```
+
+Le keytab doit être lisible par l'UID 10001 du conteneur, et `server.host`
+doit valoir `0.0.0.0` dans `config.yaml`.
+
+Le workflow `.github/workflows/container.yml` lance les tests à chaque push et
+pull request, puis publie l'image `ghcr.io/<owner>/<repo>` (amd64 et arm64)
+sur `main` (tags `main`, `latest`, `sha-…`) et sur les tags `vX.Y.Z`
+(tags `X.Y.Z`, `X.Y`). Les pull requests construisent l'image sans la publier.
