@@ -138,7 +138,8 @@ class KerberosBroker:
         for enctype in _AES_TYPES:
             keyblock = keytab.getKey(principal, specificEncType=enctype)
             if keyblock is not None:
-                return bytes(keyblock["keyvalue"])
+                # keyvalue est un CountedOctetString (longueur + données) : la clé est dans 'data'.
+                return bytes(keyblock["keyvalue"]["data"])
         raise DelegationError(f"aucune clé AES pour {principal} dans {cfg.keytab}")
 
     # -- TGT du compte de service -------------------------------------------------

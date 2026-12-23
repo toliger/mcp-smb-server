@@ -178,3 +178,40 @@ def test_corrupt_keytab(tmp_path):
     cfg = KerberosConfig(realm="corp.local", service_account="svc-mcp", keytab=str(bad))
     with pytest.raises(kerberos.DelegationError, match="corrompu"):
         kerberos.KerberosBroker(cfg)
+
+
+def _keytab_bytes(entries):
+    """Keytab au format MIT 0x0502 : [(principal, realm, kvno, enctype, clé)]."""
+    def counted(b):
+        return struct.pack("!H", len(b)) + b
+    out = struct.pack("!H", 0x0502)
+    for name, realm, kvno, enctype, key in entries:
+        e = (struct.pack("!H", 1) + counted(realm.encode()) + counted(name.encode())
+             + struct.pack("!I", 1) + struct.pack("!I", 0) + struct.pack("!B", kvno)
+             + struct.pack("!H", enctype) + counted(key))
+        out += struct.pack("!i", len(e)) + e
+    return out
+
+
+def test_load_key_from_real_keytab(tmp_path):
+    aes128 = bytes(range(16))
+    aes256 = bytes(range(100, 132))
+    kt = tmp_path / "svc.keytab"
+    kt.write_bytes(_keytab_bytes([
+        ("autre", "CORP.LOCAL", 2, 18, os.urandom(32)),
+        ("svc-mcp", "CORP.LOCAL", 2, 17, aes128),
+        ("svc-mcp", "CORP.LOCAL", 2, 18, aes256),
+    ]))
+    cfg = KerberosConfig(realm="corp.local", service_account="svc-mcp", keytab=str(kt))
+    assert kerberos.KerberosBroker(cfg)._aes_key == aes256   # AES256 préférée
+
+    kt.write_bytes(_keytab_bytes([("svc-mcp", "CORP.LOCAL", 2, 17, aes128)]))
+    assert kerberos.KerberosBroker(cfg)._aes_key == aes128   # repli sur AES128
+
+
+def test_keytab_without_aes(tmp_path):
+    kt = tmp_path / "svc.keytab"
+    kt.write_bytes(_keytab_bytes([("svc-mcp", "CORP.LOCAL", 2, 23, os.urandom(16))]))  # RC4 seulement
+    cfg = KerberosConfig(realm="corp.local", service_account="svc-mcp", keytab=str(kt))
+    with pytest.raises(kerberos.DelegationError, match="aucune clé AES"):
+        kerberos.KerberosBroker(cfg)
