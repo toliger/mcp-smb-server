@@ -67,10 +67,17 @@ def client(monkeypatch, tmp_path):
     monkeypatch.setattr(smb, "list_dir", fake_list_dir)
     monkeypatch.setattr(smb, "read_file", lambda conn, p, m: FakeConn.files[p.smb_path])
 
+    monkeypatch.setattr(smb, "stat", lambda conn, p: (_ for _ in ()).throw(smb.SmbError("absent")))
+    monkeypatch.setattr(smb, "write_file", lambda conn, p, data: WRITTEN.update({p.canonical: len(data)}))
+
     app = server_mod.build_server(cfg).streamable_http_app(
-        streamable_http_path="/mcp", stateless_http=True, json_response=True, host="testserver")
+        streamable_http_path="/mcp", stateless_http=True, json_response=True, host="testserver",
+        max_request_body_size=cfg.smb.max_request_body_bytes)
     with TestClient(app, base_url="http://testserver") as c:
         yield c
+
+
+WRITTEN = {}
 
 
 def bearer(upn="alice.martin@corp.com"):
@@ -126,3 +133,12 @@ def test_listing_filtered(client):
     assert not result.get("isError"), result
     text = json.dumps(result)
     assert "doc.txt" in text and "secret.txt" not in text
+
+
+def test_large_write_accepted(client):
+    import base64
+    data = base64.b64encode(b"x" * (6 * 1024 * 1024)).decode()  # > 4 Mio, ancienne limite du SDK
+    result = call(client, "write_file", {"path": "//fs01.corp.local/partage/doc.txt",
+                                         "content": data, "encoding": "base64"})
+    assert not result.get("isError"), result
+    assert WRITTEN["//fs01.corp.local/partage/doc.txt"] == 6 * 1024 * 1024

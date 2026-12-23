@@ -3,21 +3,27 @@ name: Tests et image conteneur
 on:
   push:
     branches: [main]
-    tags: ["v*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
+  # Appelé par release.yml : un tag créé avec GITHUB_TOKEN ne déclenche pas
+  # d'autre workflow, la release appelle donc celui-ci directement.
+  workflow_call:
+    inputs:
+      version:
+        description: "Version publiée, sans le v (ex. 0.0.1)"
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: container-${{ github.ref }}-${{ inputs.version || 'ci' }}
+  cancel-in-progress: ${{ !inputs.version }}
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
 
 jobs:
   test:
@@ -32,6 +38,8 @@ jobs:
           cache-dependency-path: pyproject.toml
 
       - name: Installer
+        env:
+          SETUPTOOLS_SCM_PRETEND_VERSION: ${{ inputs.version || '0.0.0' }}
         run: pip install -e '.[dev]'
 
       - name: Tests
@@ -47,6 +55,10 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@v4
+
+      - name: Nom de l'image (en minuscules)
+        id: image
+        run: echo "name=${REGISTRY}/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-qemu-action@v3
 
@@ -64,14 +76,15 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          images: ${{ steps.image.outputs.name }}
+          flavor: latest=false
           tags: |
-            type=ref,event=branch
+            type=ref,event=branch,enable=${{ !inputs.version }}
             type=ref,event=pr
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=sha,format=short
-            type=raw,value=latest,enable={{is_default_branch}}
+            type=sha,format=short,enable=${{ !inputs.version }}
+            type=semver,pattern={{version}},value=${{ inputs.version }},enable=${{ inputs.version != '' }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.version }},enable=${{ inputs.version != '' }}
+            type=raw,value=latest,enable=${{ inputs.version != '' }}
 
       - name: Build (et push hors pull request)
         id: build
@@ -83,6 +96,8 @@ jobs:
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ inputs.version || format('0.0.0+g{0}', github.sha) }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
           provenance: mode=max
@@ -92,6 +107,6 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: actions/attest-build-provenance@v2
         with:
-          subject-name: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+          subject-name: ${{ steps.image.outputs.name }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true

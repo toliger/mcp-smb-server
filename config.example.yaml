@@ -29,8 +29,8 @@ jwt:
 
 smb:
   timeout_seconds: 30
-  max_read_bytes: 10485760            # 10 Mio par lecture
-  max_write_bytes: 10485760
+  max_read_bytes: 104857600           # 100 Mio par lecture
+  max_write_bytes: 104857600          # 100 Mio par écriture (requête HTTP acceptée : ~134 Mio en base64)
 
 # Liste blanche : un chemin UNC n'est accessible que s'il correspond
 # entièrement (fullmatch, insensible à la casse) à au moins une regex.

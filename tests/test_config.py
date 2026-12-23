@@ -81,3 +81,12 @@ def test_missing_required(keytab):
     del e["MCP_SMB_JWT_AUDIENCE"]
     with pytest.raises(ConfigError, match="MCP_SMB_JWT_"):
         load_config(environ=e)
+
+
+def test_size_limits(keytab):
+    cfg = load_config(environ=env(keytab))
+    assert cfg.smb.max_read_bytes == cfg.smb.max_write_bytes == 100 * 1024 * 1024
+    # un write_file de 100 Mio en base64 doit tenir dans la requête HTTP
+    assert cfg.smb.max_request_body_bytes >= 100 * 1024 * 1024 * 4 / 3 + 64 * 1024
+    small = load_config(environ=env(keytab, MCP_SMB_SMB_MAX_WRITE_BYTES="3"))
+    assert small.smb.max_request_body_bytes == 4 + 1024 * 1024

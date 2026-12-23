@@ -3,7 +3,10 @@
 # --- build : construit la wheel du projet et de ses dépendances -------------
 FROM docker.io/library/python:3.13-slim AS build
 
-ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+# Version du paquet, fournie par la CI (le contexte de build n'inclut pas .git).
+ARG VERSION=0.0.0
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_ROOT_USER_ACTION=ignore \
+    SETUPTOOLS_SCM_PRETEND_VERSION=${VERSION}
 WORKDIR /src
 COPY pyproject.toml README.md ./
 COPY src ./src
@@ -12,7 +15,9 @@ RUN pip wheel --wheel-dir /wheels .
 # --- runtime ------------------------------------------------------------------
 FROM docker.io/library/python:3.13-slim
 
+ARG VERSION=0.0.0
 LABEL org.opencontainers.image.title="mcp-smb" \
+      org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.description="Serveur MCP filesystem vers SMB avec délégation Kerberos S4U2Proxy"
 
 ENV PYTHONUNBUFFERED=1 \

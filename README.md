@@ -81,7 +81,18 @@ L'image fixe `MCP_SMB_SERVER_HOST=0.0.0.0` et
 `MCP_SMB_KERBEROS_KEYTAB=/etc/mcp/svc-mcp.keytab`. Le keytab doit être lisible
 par l'UID 10001 (voir [docs/keytab.md](docs/keytab.md#5-déploiement)).
 
-Le workflow `.github/workflows/container.yml` lance les tests à chaque push et
-pull request, puis publie l'image `ghcr.io/<owner>/<repo>` (amd64 et arm64)
-sur `main` (tags `main`, `latest`, `sha-…`) et sur les tags `vX.Y.Z`
-(tags `X.Y.Z`, `X.Y`). Les pull requests construisent l'image sans la publier.
+## CI et releases
+
+| Workflow | Déclencheur | Effet |
+|---|---|---|
+| `container.yml` | Push sur `main` | Tests, puis image `ghcr.io/toliger/mcp-smb-server` taguée `main` et `sha-xxxxxxx` |
+| `container.yml` | Pull request | Tests et build de l'image, sans publication |
+| `release.yml` | Manuel : Actions > Release > Run workflow | Tests, image taguée `X.Y.Z`, `X.Y` et `latest`, puis tag `vX.Y.Z` et release GitHub |
+
+La première release est `v0.0.1`. Les suivantes incrémentent le dernier tag
+selon le choix `patch`, `minor` ou `major`, ou prennent une version explicite.
+Le tag et la release ne sont créés qu'une fois l'image publiée.
+
+La version du paquet vient du tag git (setuptools-scm) ; dans l'image, elle
+est passée par l'argument de build `VERSION` et visible dans le label
+`org.opencontainers.image.version`.

@@ -1,6 +1,6 @@
 [project]
 name = "mcp-smb"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Serveur MCP de type filesystem vers des partages SMB, avec délégation Kerberos S4U2Self/S4U2Proxy à partir d'un JWT"
 requires-python = ">=3.11"
 dependencies = [
@@ -17,8 +17,13 @@ dev = ["pytest>=8"]
 mcp-smb = "mcp_smb.server:main"
 
 [build-system]
-requires = ["setuptools>=69"]
+requires = ["setuptools>=69", "setuptools-scm>=8"]
 build-backend = "setuptools.build_meta"
+
+[tool.setuptools_scm]
+# Version tirée du dernier tag vX.Y.Z. Sans dépôt git (build du conteneur),
+# elle vient de SETUPTOOLS_SCM_PRETEND_VERSION.
+fallback_version = "0.0.0"
 
 [tool.setuptools.packages.find]
 where = ["src"]

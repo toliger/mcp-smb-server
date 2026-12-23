@@ -54,8 +54,13 @@ d'erreur.
 | Variable | Défaut | Description |
 | --- | --- | --- |
 | `MCP_SMB_SMB_TIMEOUT_SECONDS` | `30` | Délai de connexion et d'opération |
-| `MCP_SMB_SMB_MAX_READ_BYTES` | `10485760` | Taille maximale d'un fichier lu |
-| `MCP_SMB_SMB_MAX_WRITE_BYTES` | `10485760` | Taille maximale d'un fichier écrit |
+| `MCP_SMB_SMB_MAX_READ_BYTES` | `104857600` (100 Mio) | Taille maximale d'un fichier lu |
+| `MCP_SMB_SMB_MAX_WRITE_BYTES` | `104857600` (100 Mio) | Taille maximale d'un fichier écrit ; la taille maximale d'une requête HTTP en découle (4/3 de cette valeur + 1 Mio, pour le base64) |
+
+Les fichiers lus et écrits transitent entièrement en mémoire : compter environ
+4 à 5 fois la taille du fichier par appel en cours (contenu, base64, JSON). Avec
+la limite de 100 Mio, prévoir jusqu'à 500 Mio de RAM par transfert simultané,
+et vérifier que la gateway accepte des réponses et requêtes de cette taille.
 
 ## Accès
 

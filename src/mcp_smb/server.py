@@ -6,6 +6,8 @@ import base64
 import logging
 from typing import Any, Callable, Literal, TypeVar
 
+from importlib.metadata import PackageNotFoundError, version as package_version
+
 import anyio
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings
@@ -22,6 +24,11 @@ log = logging.getLogger("mcp_smb")
 audit = logging.getLogger("mcp_smb.audit")
 
 T = TypeVar("T")
+
+try:
+    __version__ = package_version("mcp-smb")
+except PackageNotFoundError:  # exécution depuis les sources sans installation
+    __version__ = "0.0.0"
 
 
 class App:
@@ -89,6 +96,7 @@ def build_server(cfg: Config) -> MCPServer:
     app = App(cfg)
     mcp = MCPServer(
         name="mcp-smb",
+        version=__version__,
         instructions=(
             "Accès aux partages de fichiers SMB de l'entreprise, avec les droits de l'utilisateur connecté. "
             "Les chemins sont au format UNC //serveur.fqdn/partage/dossier/fichier. "
@@ -216,6 +224,7 @@ def build_server(cfg: Config) -> MCPServer:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    log.info("mcp-smb %s", __version__)
     try:
         cfg = load_config()
         mcp = build_server(cfg)
@@ -229,6 +238,9 @@ def main() -> None:
         streamable_http_path=cfg.server.path,
         stateless_http=True,   # pas de session partagée : chaque appel porte son JWT
         json_response=True,
+        # Le SDK refuse par défaut les requêtes de plus de 4 Mio : on l'aligne
+        # sur MCP_SMB_SMB_MAX_WRITE_BYTES.
+        max_request_body_size=cfg.smb.max_request_body_bytes,
     )
 
 

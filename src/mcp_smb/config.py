@@ -53,8 +53,14 @@ class JwtConfig:
 @dataclass(frozen=True)
 class SmbConfig:
     timeout_seconds: int = 30
-    max_read_bytes: int = 10 * 1024 * 1024
-    max_write_bytes: int = 10 * 1024 * 1024
+    max_read_bytes: int = 100 * 1024 * 1024
+    max_write_bytes: int = 100 * 1024 * 1024
+
+    @property
+    def max_request_body_bytes(self) -> int:
+        """Taille maximale d'une requête HTTP MCP : un write_file en base64
+        (4/3 du contenu) plus 1 Mio pour l'enveloppe JSON-RPC."""
+        return -(-self.max_write_bytes * 4 // 3) + 1024 * 1024
 
 
 @dataclass(frozen=True)
