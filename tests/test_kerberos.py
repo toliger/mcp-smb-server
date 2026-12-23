@@ -170,3 +170,11 @@ def test_kdc_error_becomes_delegation_error(broker, monkeypatch):
     monkeypatch.setattr(kerberos, "sendReceive", refuse)
     with pytest.raises(kerberos.DelegationError, match="cifs/fs01.corp.local"):
         broker.ticket_for(Identity("bob", False, None, None), "fs01.corp.local")
+
+
+def test_corrupt_keytab(tmp_path):
+    bad = tmp_path / "bad.keytab"
+    bad.write_bytes(b"")
+    cfg = KerberosConfig(realm="corp.local", service_account="svc-mcp", keytab=str(bad))
+    with pytest.raises(kerberos.DelegationError, match="corrompu"):
+        kerberos.KerberosBroker(cfg)

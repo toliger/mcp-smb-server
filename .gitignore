@@ -5,3 +5,4 @@ __pycache__/
 *.keytab
 *.ccache
 config.yaml
+*.env

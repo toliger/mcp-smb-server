@@ -28,17 +28,25 @@ Portkey ──Bearer JWT──▶ mcp-smb ──S4U2Self/S4U2Proxy──▶ KDC 
 `create_directory`, `delete`, `move`. Les quatre derniers sont désactivés avec
 `read_only: true`.
 
+## Documentation
+
+- [docs/keytab.md](docs/keytab.md) : compte de service, délégation AD (RBCD ou
+  contrainte), génération et vérification du keytab, rotation, dépannage.
+- [docs/configuration.md](docs/configuration.md) : toutes les variables
+  d'environnement `MCP_SMB_*` et la liste blanche.
+
 ## Installation
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -e '.[dev]'
-cp config.example.yaml /etc/mcp/config.yaml   # puis adapter
-MCP_SMB_CONFIG=/etc/mcp/config.yaml .venv/bin/mcp-smb
+export MCP_SMB_KERBEROS_REALM=CORP.LOCAL MCP_SMB_KERBEROS_SERVICE_ACCOUNT=svc-mcp \
+       MCP_SMB_KERBEROS_KEYTAB=/etc/mcp/svc-mcp.keytab ...   # voir docs/configuration.md
+.venv/bin/mcp-smb
 ```
 
-Le keytab et la délégation AD se préparent selon la doc « Keytab du compte de
-service MCP (S4U2Proxy) ».
+La configuration peut aussi venir d'un fichier YAML (`config.example.yaml`) ;
+les variables d'environnement ont priorité.
 
 ## Liste blanche
 
@@ -64,14 +72,14 @@ SMB simulés). Aucun test ne touche un vrai AD.
 
 ```bash
 podman build -f Containerfile -t mcp-smb .
-podman run --rm -p 8000:8000 \
-  -v ./config.yaml:/etc/mcp/config.yaml:ro \
+podman run --rm -p 8000:8000 --env-file mcp-smb.env \
   -v ./svc-mcp.keytab:/etc/mcp/svc-mcp.keytab:ro \
   mcp-smb
 ```
 
-Le keytab doit être lisible par l'UID 10001 du conteneur, et `server.host`
-doit valoir `0.0.0.0` dans `config.yaml`.
+L'image fixe `MCP_SMB_SERVER_HOST=0.0.0.0` et
+`MCP_SMB_KERBEROS_KEYTAB=/etc/mcp/svc-mcp.keytab`. Le keytab doit être lisible
+par l'UID 10001 (voir [docs/keytab.md](docs/keytab.md#5-déploiement)).
 
 Le workflow `.github/workflows/container.yml` lance les tests à chaque push et
 pull request, puis publie l'image `ghcr.io/<owner>/<repo>` (amd64 et arm64)

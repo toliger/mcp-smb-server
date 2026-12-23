@@ -19,18 +19,18 @@ ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    PIP_ROOT_USER_ACTION=ignore \
-    MCP_SMB_CONFIG=/etc/mcp/config.yaml
+    PIP_ROOT_USER_ACTION=ignore
 
 RUN --mount=type=bind,from=build,source=/wheels,target=/wheels \
     pip install --no-index --find-links=/wheels mcp-smb \
  && useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin mcp \
  && install -d -o root -g mcp -m 0750 /etc/mcp
 
-# config.yaml et le keytab sont montés à l'exécution, jamais copiés dans l'image :
-#   -v ./config.yaml:/etc/mcp/config.yaml:ro
+# Configuration : variables MCP_SMB_* et/ou /etc/mcp/config.yaml (facultatif).
+# Le keytab est monté à l'exécution, jamais copié dans l'image :
 #   -v ./svc-mcp.keytab:/etc/mcp/svc-mcp.keytab:ro
-# Dans config.yaml, server.host doit valoir 0.0.0.0 pour écouter hors du conteneur.
+ENV MCP_SMB_SERVER_HOST=0.0.0.0 \
+    MCP_SMB_KERBEROS_KEYTAB=/etc/mcp/svc-mcp.keytab
 USER 10001
 EXPOSE 8000
 ENTRYPOINT ["mcp-smb"]

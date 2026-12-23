@@ -128,7 +128,12 @@ class KerberosBroker:
         self._tickets_lock = threading.Lock()
 
     def _load_key(self, cfg: KerberosConfig) -> bytes:
-        keytab = Keytab.loadFile(cfg.keytab)
+        try:
+            keytab = Keytab.loadFile(cfg.keytab)
+        except OSError as exc:
+            raise DelegationError(f"lecture du keytab {cfg.keytab} impossible : {exc}") from exc
+        except Exception as exc:  # noqa: BLE001 - format invalide (struct.error, etc.)
+            raise DelegationError(f"keytab {cfg.keytab} illisible ou corrompu") from exc
         principal = f"{cfg.service_account}@{self._realm}"
         for enctype in _AES_TYPES:
             keyblock = keytab.getKey(principal, specificEncType=enctype)

@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import os
-from dataclasses import dataclass, field
+from collections.abc import Mapping
+from dataclasses import dataclass, field, fields
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal, get_origin, get_type_hints
 
 import yaml
 
@@ -69,7 +71,7 @@ def _section(raw: dict, name: str, required: bool = True) -> dict:
     value = raw.get(name)
     if value is None:
         if required:
-            raise ConfigError(f"section '{name}' manquante")
+            raise ConfigError(f"section '{name}' manquante (YAML ou variables MCP_SMB_{name.upper()}_*)")
         return {}
     if not isinstance(value, dict):
         raise ConfigError(f"section '{name}' : un objet est attendu")
@@ -80,7 +82,8 @@ def _build(cls, data: dict, name: str):
     try:
         return cls(**data)
     except TypeError as exc:
-        raise ConfigError(f"section '{name}' invalide : {exc}") from exc
+        raise ConfigError(
+            f"section '{name}' invalide : {exc} (YAML ou variables MCP_SMB_{name.upper()}_*)") from exc
 
 
 def parse_config(raw: dict) -> Config:
@@ -121,10 +124,78 @@ def parse_config(raw: dict) -> Config:
     )
 
 
-def load_config(path: str | None = None) -> Config:
-    path = path or os.environ.get("MCP_SMB_CONFIG", DEFAULT_CONFIG_PATH)
-    try:
-        raw = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
-    except OSError as exc:
-        raise ConfigError(f"lecture de {path} impossible : {exc}") from exc
-    return parse_config(raw)
+ENV_PREFIX = "MCP_SMB_"
+_SECTIONS = {"server": ServerConfig, "kerberos": KerberosConfig, "jwt": JwtConfig, "smb": SmbConfig}
+_TRUE = {"1", "true", "yes", "on"}
+_FALSE = {"0", "false", "no", "off"}
+
+
+def _env_name(*parts: str) -> str:
+    return ENV_PREFIX + "_".join(p.upper() for p in parts)
+
+
+def _convert(value: str, hint: Any, name: str) -> Any:
+    if hint is bool:
+        low = value.strip().lower()
+        if low in _TRUE:
+            return True
+        if low in _FALSE:
+            return False
+        raise ConfigError(f"{name} : booléen attendu (true/false)")
+    if hint is int:
+        try:
+            return int(value)
+        except ValueError as exc:
+            raise ConfigError(f"{name} : entier attendu") from exc
+    if get_origin(hint) is tuple:
+        return [v.strip() for v in value.split(",") if v.strip()]
+    return value  # str, str | None, Literal[...]
+
+
+def _parse_patterns(value: str) -> list[str]:
+    """Regex de la liste blanche : tableau JSON, ou une regex par ligne."""
+    value = value.strip()
+    if value.startswith("["):
+        try:
+            patterns = json.loads(value)
+        except json.JSONDecodeError as exc:
+            raise ConfigError(f"{ENV_PREFIX}ALLOWED_PATHS : JSON invalide ({exc})") from exc
+        if not isinstance(patterns, list):
+            raise ConfigError(f"{ENV_PREFIX}ALLOWED_PATHS : tableau JSON attendu")
+        return patterns
+    return [line.strip() for line in value.splitlines() if line.strip()]
+
+
+def apply_env(raw: dict, environ: Mapping[str, str]) -> dict:
+    """Superpose les variables MCP_SMB_<SECTION>_<CLE> à la configuration YAML."""
+    raw = {k: (dict(v) if isinstance(v, dict) else v) for k, v in raw.items()}
+    for section, cls in _SECTIONS.items():
+        hints = get_type_hints(cls)
+        for f in fields(cls):
+            name = _env_name(section, f.name)
+            if name in environ:
+                raw.setdefault(section, {})
+                if not isinstance(raw[section], dict):
+                    raise ConfigError(f"section '{section}' : un objet est attendu")
+                raw[section][f.name] = _convert(environ[name], hints[f.name], name)
+    if _env_name("allowed_paths") in environ:
+        raw["allowed_paths"] = _parse_patterns(environ[_env_name("allowed_paths")])
+    if _env_name("read_only") in environ:
+        raw["read_only"] = _convert(environ[_env_name("read_only")], bool, _env_name("read_only"))
+    return raw
+
+
+def load_config(path: str | None = None, environ: Mapping[str, str] | None = None) -> Config:
+    """YAML (facultatif) puis variables d'environnement, qui ont priorité."""
+    environ = os.environ if environ is None else environ
+    explicit = path or environ.get(f"{ENV_PREFIX}CONFIG")
+    path = explicit or DEFAULT_CONFIG_PATH
+    raw: Any = {}
+    if explicit or Path(path).exists():
+        try:
+            raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+        except OSError as exc:
+            raise ConfigError(f"lecture de {path} impossible : {exc}") from exc
+        if not isinstance(raw, dict):
+            raise ConfigError("la configuration doit être un objet YAML")
+    return parse_config(apply_env(raw, environ))
